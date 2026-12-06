@@ -1,0 +1,28 @@
+name: daily-horoscope
+
+on:
+  schedule:
+    # 크론은 UTC 기준입니다. 21:23 UTC = 한국 시간 06:23
+    - cron: "23 21 * * *"
+  workflow_dispatch:   # Actions 탭에서 수동 실행 가능
+
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt
+
+      - name: Post horoscope to Discord
+        run: python run_once.py
+        env:
+          DISCORD_TOKEN: ${{ secrets.DISCORD_TOKEN }}
+          CHANNEL_ID: ${{ secrets.CHANNEL_ID }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
