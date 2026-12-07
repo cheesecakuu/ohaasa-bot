@@ -161,16 +161,13 @@ def pick_source(now: dt.datetime) -> tuple[str, str]:
     return WEEKDAY_URL, WEEKDAY_NAME
 
 
-def fetch_page(url: str) -> tuple[str, str]:
-    """(원본 HTML, 정리된 텍스트). 이미지는 [img:파일명] 표시로 남깁니다(별점 아이콘 판독용)."""
-    resp = requests.get(
-        url,
-        headers={"User-Agent": "Mozilla/5.0 (personal horoscope translation bot)"},
-        timeout=30,
-    )
-    resp.raise_for_status()
-    resp.encoding = resp.apparent_encoding
-    soup = BeautifulSoup(resp.text, "html.parser")
+MIN_TEXT_CHARS = 500  # 이보다 짧으면 자바스크립트로 나중에 채워지는 페이지로 보고 브라우저로 다시 읽습니다
+UA = "Mozilla/5.0 (personal horoscope translation bot)"
+
+
+def html_to_text(html: str) -> str:
+    """HTML → 텍스트. 이미지는 [img:파일명] 표시로 남깁니다(별점 아이콘 판독용)."""
+    soup = BeautifulSoup(html, "html.parser")
     for tag in soup(["script", "style", "noscript", "header", "footer", "nav"]):
         tag.decompose()
     for img in soup.find_all("img"):
@@ -180,7 +177,41 @@ def fetch_page(url: str) -> tuple[str, str]:
         mark = f"[img:{name}" + (f" alt={alt}" if alt else "") + "]"
         img.replace_with(NavigableString("\n" + mark + "\n"))
     lines = [ln.strip() for ln in soup.get_text("\n").splitlines()]
-    return resp.text, "\n".join(ln for ln in lines if ln)[:40000]
+    return "\n".join(ln for ln in lines if ln)[:40000]
+
+
+def render_html(url: str) -> str:
+    """진짜 브라우저(Chromium)로 열어 자바스크립트가 채운 뒤의 HTML을 가져옵니다."""
+    from playwright.sync_api import sync_playwright  # 필요할 때만 불러옵니다
+
+    with sync_playwright() as p:
+        browser = p.chromium.launch()
+        try:
+            page = browser.new_page(user_agent=UA, locale="ja-JP")
+            page.goto(url, wait_until="networkidle", timeout=60000)
+            page.wait_for_timeout(3000)
+            # 아래쪽 카드(지연 로딩)도 불러오도록 끝까지 천천히 내립니다
+            for _ in range(12):
+                page.mouse.wheel(0, 2500)
+                page.wait_for_timeout(500)
+            page.wait_for_timeout(1500)
+            return page.content()
+        finally:
+            browser.close()
+
+
+def fetch_page(url: str) -> tuple[str, str]:
+    """(원본 HTML, 정리된 텍스트)."""
+    resp = requests.get(url, headers={"User-Agent": UA}, timeout=30)
+    resp.raise_for_status()
+    resp.encoding = resp.apparent_encoding
+    html, text = resp.text, html_to_text(resp.text)
+    if len(text) < MIN_TEXT_CHARS:
+        print(f"정적 HTML의 글자가 {len(text)}자뿐이라 브라우저로 다시 읽습니다")
+        print("  (정적 HTML 앞부분)", text[:150].replace("\n", " / "))
+        html = render_html(url)
+        text = html_to_text(html)
+    return html, text
 
 
 # ───────────────────────────── Gemini 번역/정리 ─────────────────────────────
