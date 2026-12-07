@@ -2,9 +2,9 @@ name: daily-horoscope
 
 on:
   schedule:
-    # 크론은 UTC 기준입니다. 21:23 UTC = 한국 시간 06:23
+    # 크론은 UTC 기준입니다. 21:23 UTC = 한국 시간 06:23 (깃허브가 늦게 시작하는 경우를 감안해 일부러 이르게)
     - cron: "23 21 * * *"
-  workflow_dispatch:   # Actions 탭에서 수동 실행 가능
+  workflow_dispatch:   # Actions 탭에서 [Run workflow] 버튼으로 수동 실행 가능
 
 jobs:
   post:
@@ -19,6 +19,9 @@ jobs:
 
       - name: Install dependencies
         run: pip install -r requirements.txt
+
+      - name: Install browser (Chromium)
+        run: python -m playwright install --with-deps chromium
 
       - name: Post horoscope to Discord
         run: python run_once.py
