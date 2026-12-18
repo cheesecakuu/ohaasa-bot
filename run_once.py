@@ -162,7 +162,13 @@ def pick_source(now: dt.datetime) -> tuple[str, str]:
 
 
 MIN_TEXT_CHARS = 500  # 이보다 짧으면 자바스크립트로 나중에 채워지는 페이지로 보고 브라우저로 다시 읽습니다
-UA = "Mozilla/5.0 (personal horoscope translation bot)"
+# 사이트가 "브라우저가 아닌 접속"을 거절(406/403)하는 일이 있어서, 평범한 크롬 브라우저처럼 접속합니다
+UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+BROWSER_HEADERS = {
+    "User-Agent": UA,
+    "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+    "Accept-Language": "ja,en-US;q=0.8,en;q=0.6",
+}
 
 
 def html_to_text(html: str) -> str:
@@ -187,7 +193,7 @@ def render_html(url: str) -> str:
     with sync_playwright() as p:
         browser = p.chromium.launch()
         try:
-            page = browser.new_page(user_agent=UA, locale="ja-JP")
+            page = browser.new_page(user_agent=UA, locale="ja-JP", extra_http_headers={"Accept-Language": BROWSER_HEADERS["Accept-Language"]})
             page.goto(url, wait_until="networkidle", timeout=60000)
             page.wait_for_timeout(3000)
             # 아래쪽 카드(지연 로딩)도 불러오도록 끝까지 천천히 내립니다
@@ -201,14 +207,19 @@ def render_html(url: str) -> str:
 
 
 def fetch_page(url: str) -> tuple[str, str]:
-    """(원본 HTML, 정리된 텍스트)."""
-    resp = requests.get(url, headers={"User-Agent": UA}, timeout=30)
-    resp.raise_for_status()
-    resp.encoding = resp.apparent_encoding
-    html, text = resp.text, html_to_text(resp.text)
+    """(원본 HTML, 정리된 텍스트). 일반 접속이 거절되거나 글자가 너무 적으면 진짜 브라우저로 다시 읽습니다."""
+    html = text = ""
+    try:
+        resp = requests.get(url, headers=BROWSER_HEADERS, timeout=30)
+        resp.raise_for_status()
+        resp.encoding = resp.apparent_encoding
+        html, text = resp.text, html_to_text(resp.text)
+    except requests.RequestException as e:
+        print(f"일반 접속이 거절되거나 실패했어요 ({e}) → 브라우저로 다시 읽습니다")
     if len(text) < MIN_TEXT_CHARS:
-        print(f"정적 HTML의 글자가 {len(text)}자뿐이라 브라우저로 다시 읽습니다")
-        print("  (정적 HTML 앞부분)", text[:150].replace("\n", " / "))
+        if text:
+            print(f"정적 HTML의 글자가 {len(text)}자뿐이라 브라우저로 다시 읽습니다")
+            print("  (정적 HTML 앞부분)", text[:150].replace("\n", " / "))
         html = render_html(url)
         text = html_to_text(html)
     return html, text
