@@ -194,7 +194,13 @@ def render_html(url: str) -> str:
         browser = p.chromium.launch()
         try:
             page = browser.new_page(user_agent=UA, locale="ja-JP", extra_http_headers={"Accept-Language": BROWSER_HEADERS["Accept-Language"]})
-            page.goto(url, wait_until="networkidle", timeout=60000)
+            # 광고·분석 스크립트가 계속 통신해서 "networkidle"(통신이 완전히 멈춤)이 오지 않는 페이지가 있어서,
+            # 화면 뼈대가 뜨면(domcontentloaded) 곧바로 진행하고 통신이 잠잠해지는 건 잠깐만 기다립니다
+            page.goto(url, wait_until="domcontentloaded", timeout=60000)
+            try:
+                page.wait_for_load_state("networkidle", timeout=15000)
+            except Exception:
+                pass
             page.wait_for_timeout(3000)
             # 아래쪽 카드(지연 로딩)도 불러오도록 끝까지 천천히 내립니다
             for _ in range(12):
